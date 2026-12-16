@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ポケモンスリープ 食材備蓄管理</title>
+<style>
+  :root {
+    --curry: #f59e0b;
+    --salad: #22c55e;
+    --dessert: #ec4899;
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --accent: #4f8ef7;
+    --danger: #ef4444;
+    --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .card {
+    background: var(--card); border-radius: 12px; padding: 16px 18px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h2 .sub { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+  .section { margin-bottom: 16px; }
+  /* 食材は2列に並べる（ごく狭い画面だけ1列） */
+  .ing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+
+  .btn {
+    border: none; border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer;
+    font-weight: 600; color: white; background: var(--accent);
+  }
+  .btn.ghost { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .btn.muted { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+  .btn.head-btn { margin: -4px 0 -4px auto; padding: 5px 12px; font-size: 12px; }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  /* ---- 上部サマリー ---- */
+  .summary { position: sticky; top: 0; z-index: 10; margin-bottom: 16px; }
+  .sum-row { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .sum-item .label { font-size: 12px; color: var(--muted); }
+  .sum-item .value { font-size: 22px; font-weight: 700; }
+  .sum-item .value small { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .cap-input { width: 80px; font-size: 18px; font-weight: 700; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; }
+  .bar { height: 10px; border-radius: 6px; background: #eee; overflow: hidden; margin-top: 12px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .15s; }
+  .bar.over > div { background: var(--danger); }
+  .status { font-size: 13px; font-weight: 700; margin-top: 6px; }
+  .status.over { color: var(--danger); }
+  .status.ok { color: var(--ok); }
+
+  /* ---- レシピ選択 ---- */
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tab {
+    border: 1px solid var(--border); background: white; border-radius: 999px; padding: 6px 12px;
+    font-size: 13px; cursor: pointer; font-weight: 600; color: var(--muted);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .tab.active { color: white; border-color: transparent; }
+  .tab.active[data-cat="カレー・シチュー"] { background: var(--curry); }
+  .tab.active[data-cat="サラダ"] { background: var(--salad); }
+  .tab.active[data-cat="デザート・ドリンク"] { background: var(--dessert); }
+  .tab.active[data-cat="selected"], .tab.active[data-cat="all"] { background: var(--accent); }
+  .cat-badge { white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; font-size: 10px; font-weight: 700; color: white; border-radius: 4px; padding: 1px 5px; }
+  .cat-badge[data-cat="カレー・シチュー"] { background: var(--curry); }
+  .cat-badge[data-cat="サラダ"] { background: var(--salad); }
+  .cat-badge[data-cat="デザート・ドリンク"] { background: var(--dessert); }
+  .tab .cnt { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: rgba(0,0,0,.12); font-size: 11px; }
+  .tools { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+  .search { flex: 1; min-width: 140px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  select.sort { padding: 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; background: white; }
+
+  /* 高さを決めて枠の中でスクロールさせ、食材の表が遠くならないようにする */
+  .recipe-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; max-height: 350px; overflow-y: auto; align-content: start; padding-right: 4px; }
+  @media (max-width: 860px) { .recipe-list { grid-template-columns: 1fr; } }
+  .recipe {
+    display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center;
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+  }
+  .recipe.on { border-color: var(--accent); background: #f0f6ff; }
+  .recipe img.dish { width: 44px; height: 44px; object-fit: contain; }
+  .recipe .name { font-size: 14px; font-weight: 700; line-height: 1.3; }
+  .recipe .meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+  .chip img { width: 18px; height: 18px; object-fit: contain; }
+
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper button {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: white;
+    font-size: 18px; line-height: 1; cursor: pointer; color: var(--text);
+  }
+  .stepper button:disabled { opacity: .35; cursor: default; }
+  .stepper input {
+    width: 48px; height: 32px; text-align: center; font-size: 15px; font-weight: 700;
+    border: 1px solid var(--border); border-radius: 8px;
+  }
+  .stepper button { padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  .stepper input::placeholder { color: #9ca3af; opacity: 1; }
+  .stepper input { padding: 0; -moz-appearance: textfield; appearance: textfield; }
+  .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper .unit { font-size: 12px; color: var(--muted); }
+  .empty { font-size: 13px; color: var(--muted); padding: 20px 0; text-align: center; }
+
+  /* ---- 食材一覧 ---- */
+  .ing-head, .ing {
+    display: grid; grid-template-columns: 44px 1fr 136px; gap: 8px; align-items: center;
+  }
+  .ing-head { font-size: 11px; color: var(--muted); font-weight: 700; padding: 0 6px 6px; border-bottom: 1px solid var(--border); }
+  .ing-head > div { text-align: center; }
+  .ing { padding: 3px 6px; min-height: 44px; border-bottom: 1px solid var(--border); }
+  .ing.zero { opacity: .45; }
+  .ing.zero:hover, .ing.zero:focus-within { opacity: 1; }
+  .ing .iname { display: flex; align-items: center; justify-content: center; position: relative; width: 40px; height: 36px; }
+  .ing .ing-energy {
+    position: absolute; right: -2px; bottom: -2px; font-size: 9px; font-weight: 700; line-height: 1;
+    padding: 2px 3px; border-radius: 4px; background: rgba(31,41,55,.82); color: #fff;
+  }
+  .ing .iname img { width: 32px; height: 32px; object-fit: contain; }
+  .ing .need { text-align: center; font-size: 15px; font-weight: 700; line-height: 1.1; }
+  .need-src { display: block; font-size: 10px; font-weight: 700; color: var(--muted); margin-top: 2px; cursor: help; }
+  .cook-sub { font-size: 11px !important; }
+  .ing .stepper { justify-content: center; }
+  .ing .stepper input { width: 58px; }
+  .ing-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .energy-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; color: var(--muted); }
+  .energy-total b { font-size: 20px; color: var(--text); }
+  .toggle { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; cursor: pointer; }
+
+  .img-fallback {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 18px; height: 18px; border-radius: 50%; background: #e5e7eb; color: var(--muted);
+    font-size: 10px; font-weight: 700;
+  }
+  .img-fallback.dish { width: 44px; height: 44px; font-size: 18px; border-radius: 10px; }
+  .iname .img-fallback { width: 32px; height: 32px; font-size: 13px; }
+  /* 選ぶ前から1行ぶんの高さを取り、増えたら横スクロール（下の画面をずらさない） */
+  .picks { display: flex; align-items: center; gap: 6px; height: 47px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  .picks-empty { font-size: 12px; color: var(--muted); }
+  .pick {
+    flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px;
+    border-radius: 8px; background: #f8fafc; border: 1px solid var(--border); border-left: 3px solid var(--border);
+  }
+  .pick[data-cat="カレー・シチュー"] { border-left-color: var(--curry); }
+  .pick[data-cat="サラダ"] { border-left-color: var(--salad); }
+  .pick[data-cat="デザート・ドリンク"] { border-left-color: var(--dessert); }
+  .pick-img, .img-fallback.pick-img { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
+  .pick-n { font-size: 13px; font-weight: 700; }
+  .note { font-size: 11px; color: var(--muted); margin-top: 16px; line-height: 1.7; }
+  @media (max-width: 480px) {
+    .wrap { padding: 12px; }
+    .card { padding: 12px; }
+    .summary { padding: 10px 12px; }
+    .sum-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+    .sum-row > .sum-item:first-child { grid-column: 1 / -1; }
+    .sum-item .value { font-size: 18px; }
+    .cap-input { font-size: 16px; width: 72px; }
+    .bar { margin-top: 8px; }
+    .status { font-size: 12px; margin-top: 4px; }
+    .picks { gap: 4px; height: 37px; margin-top: 6px; padding-top: 6px; }
+    .pick-img, .img-fallback.pick-img { width: 24px; height: 24px; }
+    .pick-n { font-size: 12px; }
+    /* レシピは1行に収める：画像｜名前と食材｜回数 */
+    .recipe { grid-template-columns: 36px 1fr auto; gap: 8px; padding: 6px 8px; }
+    .recipe img.dish, .img-fallback.dish { width: 36px; height: 36px; }
+    .recipe > div { min-width: 0; }
+    .recipe .name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .recipe .meta { font-size: 10px; line-height: 1.2; margin-top: 1px; white-space: nowrap; }
+    .chips { gap: 2px 3px; flex-wrap: nowrap; margin-top: 2px; }
+    .chip { font-size: 11px; gap: 1px; }
+    .chip img, .chip .img-fallback { width: 16px; height: 16px; }
+    /* スマホではカテゴリのラベルの代わりに左端の色でカテゴリを示す */
+    .cat-badge { display: none; }
+    .recipe[data-cat] { border-left-width: 4px; }
+    .recipe[data-cat="カレー・シチュー"] { border-left-color: var(--curry); }
+    .recipe[data-cat="サラダ"] { border-left-color: var(--salad); }
+    .recipe[data-cat="デザート・ドリンク"] { border-left-color: var(--dessert); }
+    .recipe > .stepper { gap: 2px; }
+    .recipe > .stepper button { width: 26px; height: 32px; font-size: 16px; }
+    .recipe > .stepper input { width: 32px; font-size: 14px; }
+    .recipe > .stepper .unit { display: none; }
+    .recipe-list { max-height: 308px; padding-right: 2px; }
+    .tabs { gap: 4px; }
+    .tab { font-size: 12px; padding: 6px 8px; }
+    .tab .cnt { min-width: 16px; margin-left: 3px; padding: 0 4px; }
+    .tools { flex-wrap: nowrap; }
+    .search { min-width: 0; }
+    .ing-grid { column-gap: 10px; }
+    .ing-head, .ing { grid-template-columns: 32px minmax(0, 1fr) 82px; gap: 2px; }
+    .ing-head { font-size: 10px; padding: 0 0 4px; }
+    .ing { padding: 2px 0; min-height: 38px; }
+    .ing .iname { width: 32px; height: 32px; }
+    .ing .iname img, .iname .img-fallback { width: 26px; height: 26px; }
+    .ing .ing-energy { font-size: 8px; padding: 1px 2px; right: 0; bottom: 0; }
+    .ing .need { font-size: 13px; }
+    .need-src { font-size: 8px; margin-top: 1px; white-space: nowrap; }
+    .ing .stepper { gap: 2px; }
+    .ing .stepper button { width: 22px; height: 30px; font-size: 14px; padding: 0; }
+    .ing .stepper input { width: 34px; height: 30px; font-size: 13px; padding: 0; }
+  }
+  @media (max-width: 340px) {
+    .ing-grid { grid-template-columns: 1fr; }
+    .ing-grid .ing-head + .ing-head { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ポケモンスリープ 食材備蓄管理</h1>
+
+  <!-- サマリー（追従） -->
+  <div class="card summary">
+    <div class="sum-row">
+      <div class="sum-item">
+        <div class="label">料理回数</div>
+        <div class="value"><span id="sumCook">0</span><small> 回</small> <small class="cook-sub" id="sumCookSub"></small></div>
+      </div>
+      <div class="sum-item">
+        <div class="label">備蓄する食材の合計</div>
+        <div class="value"><span id="sumStock">0</span><small> 個</small></div>
+      </div>
+      <div class="sum-item">
+        <div class="label">食材バッグの上限</div>
+        <div class="value"><input type="number" class="cap-input" id="capInput" min="1" step="1"><small> 個</small></div>
+      </div>
+    </div>
+    <div class="bar" id="capBar"><div id="capBarFill" style="width:0"></div></div>
+    <div class="status" id="capStatus"></div>
+    <div class="picks" id="picks"></div>
+  </div>
+
+  <!-- レシピ選択 -->
+  <div class="card section">
+    <h2>レシピと料理回数を選ぶ <button type="button" class="btn muted head-btn" id="resetCounts">リセット</button></h2>
+    <div class="tabs" id="tabs"></div>
+    <div class="tools">
+      <input type="search" class="search" id="search" placeholder="レシピ名・食材名で絞り込み">
+      <select class="sort" id="sort">
+        <option value="energy">エナジーが高い順</option>
+        <option value="count">食材数が少ない順</option>
+        <option value="name">名前順</option>
+      </select>
+    </div>
+    <div class="recipe-list" id="recipeList"></div>
+  </div>
+
+  <!-- 食材 -->
+  <div class="card section">
+    <h2>必要な食材と備蓄数 <span class="sub">備蓄数は自由に増減できます</span></h2>
+    <div class="ing-grid">
+      <div class="ing-head"><div>食材</div><div>必要</div><div>備蓄数</div></div>
+      <div class="ing-head"><div>食材</div><div>必要</div><div>備蓄数</div></div>
+    </div>
+    <div class="ing-grid" id="ingList"></div>
+    <div class="empty" id="ingEmpty" style="display:none">上でレシピを選ぶと、必要な食材がここに出ます</div>
+    <div class="ing-foot">
+      <label class="toggle"><input type="checkbox" id="hideZero"> 必要数0・備蓄0の食材を隠す</label>
+      <div style="display:flex;gap:8px;">
+        <button class="btn muted" id="resetAdj">備蓄数を必要数に戻す</button>
+        <button class="btn muted" id="resetAll">全部リセット</button>
+      </div>
+    </div>
+    <div class="energy-total"><span>備蓄する食材の基礎エナジー合計</span><b id="sumEnergy">0</b></div>
+  </div>
+
+  <div class="note">
+    データ出典：<a href="https://wikiwiki.jp/poke_sleep/%E6%96%99%E7%90%86/%E3%83%AC%E3%82%B7%E3%83%94%E3%81%AE%E4%B8%80%E8%A6%A7">ポケモンスリープ攻略・検証 Wiki「料理/レシピの一覧」</a>、<a href="https://wikiwiki.jp/poke_sleep/%E9%A3%9F%E6%9D%90/%E9%A3%9F%E6%9D%90%E3%81%AE%E4%B8%80%E8%A6%A7">「食材の一覧」</a>（2026-12-16取得）。エナジーはレシピレベル1の基礎エナジーです。<br>
+    個人が作った非公式のツールです。画像はゲーム画面から切り出したもので、権利は各権利者にあります。<br>
+    選んだ内容はこのブラウザ内（localStorage）だけに保存されます。
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ===== データ =====
+  const IMG = 'images/';
+  // 食材: [名前, 1個あたりエナジー, 画像パス]
+  const INGREDIENTS = [
+    ['おいしいシッポ', 342, 'ing-01.webp'],
+    ['ずっしりカボチャ', 250, 'ing-02.webp'],
+    ['ふといながねぎ', 185, 'ing-03.webp'],
+    ['あじわいキノコ', 167, 'ing-04.webp'],
+    ['つやつやアボカド', 162, 'ing-05.webp'],
+    ['めざましコーヒー', 153, 'ing-06.webp'],
+    ['リラックスカカオ', 151, 'ing-07.webp'],
+    ['ワカクサコーン', 140, 'ing-08.webp'],
+    ['げきからハーブ', 130, 'ing-09.webp'],
+    ['ほっこりポテト', 124, 'ing-10.webp'],
+    ['ピュアなオイル', 121, 'ing-11.webp'],
+    ['とくせんエッグ', 115, 'ing-12.webp'],
+    ['ひとくちナッツ', 112, 'ing-13.webp'],
+    ['あんみんトマト', 110, 'ing-14.webp'],
+    ['あったかジンジャー', 109, 'ing-15.webp'],
+    ['マメミート', 103, 'ing-16.webp'],
+    ['あまいミツ', 101, 'ing-17.webp'],
+    ['ワカクサ大豆', 100, 'ing-18.webp'],
+    ['モーモーミルク', 98, 'ing-19.webp'],
+    ['とくせんリンゴ', 90, 'ing-20.webp'],
+  ].map(([name, energy, img]) => ({ name, energy, img: IMG + img }));
+  const ING_MAP = Object.fromEntries(INGREDIENTS.map(i => [i.name, i]));
+
+  const C = 'カレー・シチュー', S = 'サラダ', D = 'デザート・ドリンク';
+  // レシピ: [名前, カテゴリ, 基礎エナジー, 画像パス, 食材 {名前: 個数}]
+  const RECIPES = [
+    // カレー・シチュー
+    ['とびはねるカレーうどん', C, 25539, 'dish-01.webp', {'あったかジンジャー':39,'あじわいキノコ':31,'げきからハーブ':22,'マメミート':20}],
+    ['しんりょくアボカドグラタン', C, 24802, 'dish-02.webp', {'つやつやアボカド':22,'ほっこりポテト':20,'モーモーミルク':41,'ピュアなオイル':32}],
+    ['いあいぎりすき焼きカレー', C, 20655, 'dish-03.webp', {'ふといながねぎ':27,'マメミート':26,'あまいミツ':26,'とくせんエッグ':22}],
+    ['めざめるパワーシチュー', C, 19061, 'dish-04.webp', {'ワカクサ大豆':28,'あんみんトマト':25,'あじわいキノコ':23,'めざましコーヒー':16}],
+    ['なりきりバケッチャシチュー', C, 15621, 'dish-05.webp', {'ずっしりカボチャ':10,'マメミート':16,'ほっこりポテト':18,'あじわいキノコ':25}],
+    ['れんごくコーンキーマカレー', C, 13690, 'dish-06.webp', {'げきからハーブ':27,'マメミート':24,'ワカクサコーン':14,'あったかジンジャー':12}],
+    ['ワカクサカレーパン', C, 10945, 'dish-07.webp', {'あったかジンジャー':20,'げきからハーブ':20,'ワカクサ大豆':8,'ピュアなオイル':15}],
+    ['ニンジャカレー', C, 9445, 'dish-08.webp', {'ワカクサ大豆':24,'マメミート':9,'ふといながねぎ':12,'あじわいキノコ':5}],
+    ['ぜったいねむりバターカレー', C, 9010, 'dish-09.webp', {'ほっこりポテト':18,'あんみんトマト':15,'リラックスカカオ':12,'モーモーミルク':10}],
+    ['タネばくだんナンカレー', C, 7950, 'dish-10.webp', {'ひとくちナッツ':15,'ずっしりカボチャ':12,'ワカクサコーン':12}],
+    ['あぶりテールカレー', C, 7483, 'dish-11.webp', {'おいしいシッポ':8,'げきからハーブ':25}],
+    ['からくちネギもりカレー', C, 5900, 'dish-12.webp', {'ふといながねぎ':14,'あったかジンジャー':10,'げきからハーブ':8}],
+    ['ピヨピヨパンチ辛口カレー', C, 5702, 'dish-13.webp', {'めざましコーヒー':11,'げきからハーブ':11,'あまいミツ':11}],
+    ['じゅうなんコーンシチュー', C, 4670, 'dish-14.webp', {'ワカクサコーン':14,'モーモーミルク':8,'ほっこりポテト':8}],
+    ['おやこあいカレー', C, 4523, 'dish-15.webp', {'あまいミツ':12,'とくせんリンゴ':11,'とくせんエッグ':8,'ほっこりポテト':4}],
+    ['キノコのほうしカレー', C, 4162, 'dish-16.webp', {'あじわいキノコ':14,'ほっこりポテト':9}],
+    ['ビルドアップマメカレー', C, 3372, 'dish-17.webp', {'ワカクサ大豆':12,'マメミート':6,'げきからハーブ':4,'とくせんエッグ':4}],
+    ['ほっこりホワイトシチュー', C, 3181, 'dish-18.webp', {'モーモーミルク':10,'ほっこりポテト':8,'あじわいキノコ':4}],
+    ['とけるオムカレー', C, 2150, 'dish-19.webp', {'とくせんエッグ':10,'あんみんトマト':6}],
+    ['サンパワートマトカレー', C, 2078, 'dish-20.webp', {'あんみんトマト':10,'げきからハーブ':5}],
+    ['ひでりカツレツカレー', C, 1942, 'dish-21.webp', {'マメミート':10,'ピュアなオイル':5}],
+    ['満腹チーズバーグカレー', C, 1910, 'dish-22.webp', {'モーモーミルク':8,'マメミート':8}],
+    ['マメバーグカレー', C, 856, 'dish-23.webp', {'マメミート':7}],
+    ['ベイビィハニーカレー', C, 839, 'dish-24.webp', {'あまいミツ':7}],
+    ['たんじゅんホワイトシチュー', C, 814, 'dish-25.webp', {'モーモーミルク':7}],
+    ['とくせんリンゴカレー', C, 748, 'dish-26.webp', {'とくせんリンゴ':7}],
+    // サラダ
+    ['くさむすびサラダラップ', S, 26350, 'dish-27.webp', {'ひとくちナッツ':30,'つやつやアボカド':22,'あったかジンジャー':36,'あんみんトマト':33}],
+    ['ごろごろねっとうサラダ', S, 25356, 'dish-28.webp', {'ずっしりカボチャ':20,'ほっこりポテト':30,'ワカクサコーン':18,'あじわいキノコ':27}],
+    ['じならしワカモレチップス', S, 25162, 'dish-29.webp', {'つやつやアボカド':28,'ワカクサコーン':25,'げきからハーブ':30,'ワカクサ大豆':22}],
+    ['まけんきコーヒーサラダ', S, 20218, 'dish-30.webp', {'めざましコーヒー':28,'マメミート':28,'ピュアなオイル':22,'ほっこりポテト':22}],
+    ['りんごさんヨーグルトサラダ', S, 19293, 'dish-31.webp', {'とくせんエッグ':35,'とくせんリンゴ':28,'あんみんトマト':23,'モーモーミルク':18}],
+    ['はなふぶきミモザサラダ', S, 11881, 'dish-32.webp', {'とくせんエッグ':25,'ピュアなオイル':17,'ほっこりポテト':15,'マメミート':12}],
+    ['ニンジャサラダ', S, 11659, 'dish-33.webp', {'ふといながねぎ':15,'ワカクサ大豆':19,'あじわいキノコ':12,'あったかジンジャー':11}],
+    ['ワカクササラダ', S, 11393, 'dish-34.webp', {'ピュアなオイル':22,'ワカクサコーン':17,'あんみんトマト':14,'ほっこりポテト':9}],
+    ['クロスチョップドサラダ', S, 8755, 'dish-35.webp', {'とくせんエッグ':20,'マメミート':15,'ワカクサコーン':11,'あんみんトマト':10}],
+    ['ヤドンテールのペッパーサラダ', S, 8169, 'dish-36.webp', {'おいしいシッポ':10,'げきからハーブ':10,'ピュアなオイル':15}],
+    ['めいそうスイートサラダ', S, 7675, 'dish-37.webp', {'とくせんリンゴ':21,'あまいミツ':16,'ワカクサコーン':12}],
+    ['くだけるアボカドサラダ', S, 7125, 'dish-38.webp', {'つやつやアボカド':14,'ワカクサ大豆':18,'ピュアなオイル':10}],
+    ['キノコのほうしサラダ', S, 5859, 'dish-39.webp', {'あじわいキノコ':17,'あんみんトマト':8,'ピュアなオイル':8}],
+    ['オーバーヒートサラダ', S, 5225, 'dish-40.webp', {'げきからハーブ':17,'あったかジンジャー':10,'あんみんトマト':8}],
+    ['くいしんぼうポテトサラダ', S, 5040, 'dish-41.webp', {'ほっこりポテト':14,'とくせんエッグ':9,'マメミート':7,'とくせんリンゴ':6}],
+    ['ムラっけチョコミートサラダ', S, 3665, 'dish-42.webp', {'リラックスカカオ':14,'マメミート':9}],
+    ['うるおいとうふサラダ', S, 3113, 'dish-43.webp', {'ワカクサ大豆':15,'あんみんトマト':9}],
+    ['ばかぢからワイルドサラダ', S, 3046, 'dish-44.webp', {'マメミート':9,'あったかジンジャー':6,'とくせんエッグ':5,'ほっこりポテト':3}],
+    ['モーモーカプレーゼ', S, 2942, 'dish-45.webp', {'モーモーミルク':12,'あんみんトマト':6,'ピュアなオイル':5}],
+    ['めんえきねぎサラダ', S, 2845, 'dish-46.webp', {'ふといながねぎ':10,'あったかジンジャー':5}],
+    ['みだれづきコーンサラダ', S, 2785, 'dish-47.webp', {'ワカクサコーン':9,'ピュアなオイル':8}],
+    ['メロメロりんごのチーズサラダ', S, 2655, 'dish-48.webp', {'とくせんリンゴ':15,'モーモーミルク':5,'ピュアなオイル':3}],
+    ['ねっぷうとうふサラダ', S, 2114, 'dish-49.webp', {'ワカクサ大豆':10,'げきからハーブ':6}],
+    ['ゆきかきシーザーサラダ', S, 1898, 'dish-50.webp', {'モーモーミルク':10,'マメミート':6}],
+    ['あんみんトマトサラダ', S, 1045, 'dish-51.webp', {'あんみんトマト':8}],
+    ['マメハムサラダ', S, 978, 'dish-52.webp', {'マメミート':8}],
+    ['とくせんリンゴサラダ', S, 855, 'dish-53.webp', {'とくせんリンゴ':8}],
+    // デザート・ドリンク
+    ['みつあつめチョコワッフル', D, 25484, 'dish-54.webp', {'あまいミツ':38,'ワカクサコーン':28,'ピュアなオイル':28,'リラックスカカオ':21}],
+    ['ドキドキこわいかおパンケーキ', D, 24354, 'dish-55.webp', {'ずっしりカボチャ':18,'とくせんエッグ':24,'あまいミツ':32,'あんみんトマト':29}],
+    ['ドオーのエクレア', D, 20885, 'dish-56.webp', {'リラックスカカオ':30,'モーモーミルク':26,'めざましコーヒー':24,'あまいミツ':22}],
+    ['おいしいシッポロールケーキ', D, 19846, 'dish-57.webp', {'ひとくちナッツ':26,'おいしいシッポ':10,'ワカクサ大豆':22,'とくせんエッグ':33}],
+    ['スパークスパイスコーラ', D, 17494, 'dish-58.webp', {'とくせんリンゴ':35,'あったかジンジャー':20,'ふといながねぎ':20,'めざましコーヒー':12}],
+    ['フラワーギフトマカロン', D, 13834, 'dish-59.webp', {'リラックスカカオ':25,'とくせんエッグ':25,'あまいミツ':17,'モーモーミルク':10}],
+    ['おちゃかいコーンスコーン', D, 10925, 'dish-60.webp', {'とくせんリンゴ':20,'あったかジンジャー':20,'ワカクサコーン':18,'モーモーミルク':9}],
+    ['グラスミキサースムージー', D, 8165, 'dish-61.webp', {'つやつやアボカド':18,'あんみんトマト':16,'モーモーミルク':14}],
+    ['プリンのプリンアラモード', D, 7594, 'dish-62.webp', {'あまいミツ':20,'とくせんエッグ':15,'モーモーミルク':10,'とくせんリンゴ':10}],
+    ['かたやぶりコーンティラミス', D, 7125, 'dish-63.webp', {'めざましコーヒー':14,'ワカクサコーン':14,'モーモーミルク':12}],
+    ['はやおきコーヒーゼリー', D, 6793, 'dish-64.webp', {'めざましコーヒー':16,'モーモーミルク':14,'あまいミツ':12}],
+    ['だいばくはつポップコーン', D, 6048, 'dish-65.webp', {'ワカクサコーン':15,'ピュアなオイル':14,'モーモーミルク':7}],
+    ['ちからもちソイドーナッツ', D, 5547, 'dish-66.webp', {'ピュアなオイル':12,'ワカクサ大豆':16,'リラックスカカオ':7}],
+    ['ネロリのデトックスティー', D, 5065, 'dish-67.webp', {'あったかジンジャー':11,'とくせんリンゴ':15,'あじわいキノコ':9}],
+    ['ふくつのジンジャークッキー', D, 4921, 'dish-68.webp', {'あまいミツ':14,'あったかジンジャー':12,'リラックスカカオ':5,'とくせんエッグ':4}],
+    ['あくまのキッスフルーツオレ', D, 4734, 'dish-69.webp', {'とくせんリンゴ':11,'モーモーミルク':9,'あまいミツ':7,'リラックスカカオ':8}],
+    ['あまいかおりチョコケーキ', D, 3378, 'dish-70.webp', {'あまいミツ':9,'リラックスカカオ':8,'モーモーミルク':7}],
+    ['はなびらのまいチョコタルト', D, 3314, 'dish-71.webp', {'リラックスカカオ':11,'とくせんリンゴ':11}],
+    ['はりきりプロテインスムージー', D, 3263, 'dish-72.webp', {'ワカクサ大豆':15,'リラックスカカオ':8}],
+    ['おおきいマラサダ', D, 3015, 'dish-73.webp', {'ピュアなオイル':10,'モーモーミルク':7,'あまいミツ':6}],
+    ['かるわざソイケーキ', D, 1924, 'dish-74.webp', {'とくせんエッグ':8,'ワカクサ大豆':7}],
+    ['マイペースやさいジュース', D, 1924, 'dish-75.webp', {'あんみんトマト':9,'とくせんリンゴ':7}],
+    ['ひのこのジンジャーティー', D, 1913, 'dish-76.webp', {'あったかジンジャー':9,'とくせんリンゴ':7}],
+    ['じゅくせいスイートポテト', D, 1907, 'dish-77.webp', {'ほっこりポテト':9,'モーモーミルク':5}],
+    ['ねがいごとアップルパイ', D, 1748, 'dish-78.webp', {'とくせんリンゴ':12,'モーモーミルク':4}],
+    ['クラフトサイコソーダ', D, 1079, 'dish-79.webp', {'あまいミツ':9}],
+    ['とくせんリンゴジュース', D, 855, 'dish-80.webp', {'とくせんリンゴ':8}],
+    ['モーモーホットミルク', D, 814, 'dish-81.webp', {'モーモーミルク':7}],
+  ].map(([name, cat, energy, img, ings], idx) => {
+    // 食材は1個あたりエナジーの高い順（食材一覧と同じ並び）に並べ替える
+    const list = Object.entries(ings).sort((a, b) => ING_MAP[b[0]].energy - ING_MAP[a[0]].energy);
+    return { id: name, idx, name, cat, energy, img: IMG + img, ings: list,
+             total: list.reduce((s, [, n]) => s + n, 0) };
+  });
+  const RECIPE_MAP = Object.fromEntries(RECIPES.map(r => [r.id, r]));
+  const CATS = [C, S, D];
+  const SHORT = { [C]: 'カレー', [S]: 'サラダ', [D]: 'デザート' };
+
+  // ===== 状態 =====
+  const STORAGE_KEY = 'pokemonSleepIngredientStock_v1';
+  const DEFAULT_CAP = 800;
+  const MAX_COOK = 999;
+  const state = { counts: {}, adj: {}, cap: DEFAULT_CAP, tab: 'all', hideEmpty: true, sort: 'energy' };
+
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (s.counts && typeof s.counts === 'object') {
+        for (const [k, v] of Object.entries(s.counts)) if (RECIPE_MAP[k] && v > 0) state.counts[k] = Math.min(MAX_COOK, Math.floor(v));
+      }
+      if (s.adj && typeof s.adj === 'object') {
+        for (const [k, v] of Object.entries(s.adj)) if (ING_MAP[k] && Number.isFinite(v) && v !== 0) state.adj[k] = Math.trunc(v);
+      }
+      if (Number.isFinite(s.cap) && s.cap > 0) state.cap = Math.floor(s.cap);
+      if (s.tab === 'all' || s.tab === 'selected' || CATS.includes(s.tab)) state.tab = s.tab;
+      if (typeof s.hideEmpty === 'boolean') state.hideEmpty = s.hideEmpty;
+      if (['energy', 'count', 'name'].includes(s.sort)) state.sort = s.sort;
+    } catch (e) { /* 壊れた保存データは無視 */ }
+  }
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* 保存できない環境でも動作は続ける */ }
+  }
+
+  // ===== 計算 =====
+  // 1週間に作れるのは1カテゴリだけなので、
+  // 同じカテゴリ内は合計し、カテゴリ同士では多いほうを必要数にする
+  function needDetail() {
+    const byCat = Object.fromEntries(CATS.map(c => [c, Object.fromEntries(INGREDIENTS.map(i => [i.name, 0]))]));
+    for (const [id, n] of Object.entries(state.counts)) {
+      const r = RECIPE_MAP[id];
+      if (!r) continue;
+      for (const [ing, k] of r.ings) byCat[r.cat][ing] += k * n;
+    }
+    const need = {}, from = {};
+    for (const i of INGREDIENTS) {
+      const per = CATS.map(c => [c, byCat[c][i.name]]).filter(([, v]) => v > 0);
+      need[i.name] = per.reduce((m, [, v]) => Math.max(m, v), 0);
+      from[i.name] = per; // 内訳（2カテゴリ以上あれば表示に使う）
+    }
+    return { need, from };
+  }
+  const needs = () => needDetail().need;
+  const stockOf = (need, name) => Math.max(0, need[name] + (state.adj[name] || 0));
+
+  // ===== DOM =====
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const img = (src, cls, alt) => {
+    const i = document.createElement('img');
+    i.alt = alt || ''; i.loading = 'lazy';
+    if (cls) i.className = cls;
+    // 読み込めないときは頭文字の丸に差し替える
+    i.addEventListener('error', () => {
+      const f = el('span', 'img-fallback' + (cls ? ' ' + cls : ''), (alt || '?').charAt(0));
+      f.title = alt || '';
+      i.replaceWith(f);
+    }, { once: true });
+    i.src = src;
+    return i;
+  };
+  const fmt = n => n.toLocaleString('ja-JP');
+
+  function makeStepper(value, { min = 0, max = 99999, unit, onChange, label }) {
+    const box = el('div', 'stepper');
+    const minus = el('button', null, '−');
+    const input = document.createElement('input');
+    const plus = el('button', null, '＋');
+    minus.type = plus.type = 'button';
+    minus.setAttribute('aria-label', label + 'を1減らす');
+    plus.setAttribute('aria-label', label + 'を1増やす');
+    input.type = 'number'; input.inputMode = 'numeric';
+    input.min = min; input.max = max; input.value = value;
+    input.setAttribute('aria-label', label);
+    const sync = v => { minus.disabled = v <= min; plus.disabled = v >= max; };
+    sync(value);
+    const commit = v => {
+      v = Math.max(min, Math.min(max, Math.floor(Number(v) || 0)));
+      last = v; input.value = v; sync(v); onChange(v);
+    };
+    // 入力中は欄を空にして元の数字を薄く出す（文字を選択しないので、コピー等のメニューが出ない）
+    let last = value;
+    const current = () => Number(input.value === '' ? last : input.value);
+    minus.addEventListener('click', () => commit(current() - 1));
+    plus.addEventListener('click', () => commit(current() + 1));
+    input.addEventListener('focus', () => { last = current(); input.placeholder = last; input.value = ''; });
+    input.addEventListener('input', () => { if (input.value !== '') commit(input.value); });
+    input.addEventListener('blur', () => { if (input.value === '') input.value = last; input.placeholder = ''; });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+    box.addEventListener('contextmenu', e => e.preventDefault()); // 長押し・右クリックのメニューを出さない
+    box.append(minus, input, plus);
+    if (unit) box.append(el('span', 'unit', unit));
+    return box;
+  }
+
+  // タブ
+  function renderTabs() {
+    const tabs = $('tabs');
+    tabs.textContent = '';
+    const items = [['all', 'すべて'], ...CATS.map(c => [c, SHORT[c]]), ['selected', '選択中']];
+    for (const [key, label] of items) {
+      const b = el('button', 'tab' + (state.tab === key ? ' active' : ''), label);
+      b.type = 'button';
+      b.dataset.cat = key;
+      const n = Object.keys(state.counts).length;
+      if (key === 'selected' && n) b.append(el('span', 'cnt', String(n)));
+      b.addEventListener('click', () => { state.tab = key; save(); renderTabs(); renderRecipes(); });
+      tabs.append(b);
+    }
+  }
+
+  // レシピ一覧
+  function renderRecipes() {
+    const list = $('recipeList');
+    list.textContent = '';
+    const q = $('search').value.trim().normalize('NFKC').toLowerCase();
+    let rs = RECIPES.filter(r => state.tab === 'all' ? true : state.tab === 'selected' ? state.counts[r.id] : r.cat === state.tab);
+    if (q) rs = rs.filter(r => r.name.toLowerCase().includes(q) || r.ings.some(([i]) => i.includes(q)));
+    const sorters = {
+      energy: (a, b) => b.energy - a.energy || a.idx - b.idx,
+      count: (a, b) => a.total - b.total || b.energy - a.energy,
+      name: (a, b) => a.name.localeCompare(b.name, 'ja'),
+    };
+    rs.sort(sorters[state.sort]);
+    if (!rs.length) {
+      list.append(el('div', 'empty', state.tab === 'selected' ? 'まだレシピを選んでいません' : '当てはまるレシピがありません'));
+      return;
+    }
+    for (const r of rs) {
+      const n = state.counts[r.id] || 0;
+      const row = el('div', 'recipe' + (n ? ' on' : ''));
+      if (!CATS.includes(state.tab)) row.dataset.cat = r.cat;
+      row.append(img(r.img, 'dish', r.name));
+      const body = el('div');
+      const nameEl = el('div', 'name', r.name);
+      nameEl.title = r.name;
+      body.append(nameEl);
+      const meta = el('div', 'meta', `食材${r.total}個 ・ エナジー${fmt(r.energy)}`);
+      body.append(meta);
+      const chips = el('div', 'chips');
+      if (!CATS.includes(state.tab)) {
+        const badge = el('span', 'cat-badge', SHORT[r.cat]);
+        badge.dataset.cat = r.cat;
+        chips.append(badge);
+      }
+      for (const [ing, k] of r.ings) {
+        const c = el('span', 'chip');
+        c.title = ing;
+        c.append(img(ING_MAP[ing].img, null, ing), document.createTextNode('×' + k));
+        chips.append(c);
+      }
+      body.append(chips);
+      row.append(body);
+      row.append(makeStepper(n, {
+        max: MAX_COOK, unit: '回', label: r.name + 'の料理回数',
+        onChange: v => {
+          if (v > 0) state.counts[r.id] = v; else delete state.counts[r.id];
+          row.classList.toggle('on', v > 0);
+          save(); renderTabs(); renderIngredients(); renderSummary();
+        },
+      }));
+      list.append(row);
+    }
+  }
+
+  // 食材一覧
+  function renderIngredients() {
+    const need = needs();
+    const box = $('ingList');
+    // 入力中の欄を作り直すとフォーカスが外れるので、行は1回だけ作って値を更新する
+    if (!box.childElementCount) {
+      for (const ing of INGREDIENTS) {
+        const row = el('div', 'ing');
+        row.dataset.name = ing.name;
+        const nm = el('div', 'iname');
+        nm.title = `${ing.name}（基礎エナジー ${ing.energy}）`;
+        nm.append(img(ing.img, null, ing.name), el('span', 'ing-energy', String(ing.energy)));
+        const needEl = el('div', 'need');
+        const needNum = el('span', 'need-num');
+        const needSrc = el('span', 'need-src');
+        needSrc.style.display = 'none';
+        needEl.append(needNum, needSrc);
+        const stepper = makeStepper(0, {
+          max: 99999, label: ing.name + 'の備蓄数',
+          onChange: v => {
+            const nd = needs()[ing.name];
+            const d = v - nd;
+            if (d) state.adj[ing.name] = d; else delete state.adj[ing.name];
+            save(); updateIngRow(row, ing.name, nd, v); renderSummary();
+          },
+        });
+        row.append(nm, needEl, stepper);
+        box.append(row);
+      }
+    }
+    const { from } = needDetail();
+    for (const row of box.children) {
+      const name = row.dataset.name;
+      const s = stockOf(need, name);
+      const src = row.querySelector('.need-src');
+      const per = from[name];
+      if (per.length >= 2) {
+        const max = need[name];
+        const top = per.filter(([, v]) => v === max).map(([c]) => SHORT[c]);
+        src.textContent = top.length > 1 ? '同数' : top[0];
+        src.title = per.map(([c, v]) => `${SHORT[c]} ${v}個`).join(' / ') + ' → 多いほうを採用';
+        src.style.display = '';
+      } else {
+        src.textContent = ''; src.title = ''; src.style.display = 'none';
+      }
+      const input = row.querySelector('input');
+      if (document.activeElement !== input) {
+        input.value = s;
+        row.querySelector('.stepper button').disabled = s <= 0;
+      }
+      updateIngRow(row, name, need[name], s);
+    }
+  }
+  function updateIngRow(row, name, nd, s) {
+    row.querySelector('.need-num').textContent = fmt(nd);
+    const zero = nd === 0 && s === 0;
+    row.classList.toggle('zero', zero);
+    row.style.display = state.hideEmpty && zero ? 'none' : '';
+    const anyShown = [...$('ingList').children].some(r => r.style.display !== 'none');
+    $('ingEmpty').style.display = anyShown ? 'none' : '';
+  }
+
+  // サマリー
+  function renderSummary() {
+    const need = needs();
+    const cookBy = CATS.map(c => [c, RECIPES.filter(r => r.cat === c).reduce((a, r) => a + (state.counts[r.id] || 0), 0)]).filter(([, v]) => v > 0);
+    const cook = cookBy.reduce((m, [, v]) => Math.max(m, v), 0);
+    $('sumCookSub').textContent = cookBy.length >= 2 ? cookBy.map(([c, v]) => `${SHORT[c]}${v}`).join('・') : '';
+    const stockTotal = INGREDIENTS.reduce((s, i) => s + stockOf(need, i.name), 0);
+    $('sumCook').textContent = fmt(cook);
+    $('sumStock').textContent = fmt(stockTotal);
+    $('sumEnergy').textContent = fmt(INGREDIENTS.reduce((s, i) => s + stockOf(need, i.name) * i.energy, 0));
+    const cap = state.cap;
+    const over = stockTotal > cap;
+    $('capBar').classList.toggle('over', over);
+    $('capBarFill').style.width = Math.min(100, cap ? stockTotal / cap * 100 : 0) + '%';
+    const st = $('capStatus');
+    st.className = 'status ' + (over ? 'over' : 'ok');
+    st.textContent = over
+      ? `バッグの上限を ${fmt(stockTotal - cap)} 個オーバーしています`
+      : `バッグの空き：あと ${fmt(cap - stockTotal)} 個`;
+    // 選んだレシピをアイコン×回数で並べる（カテゴリ順→エナジー順）
+    const sel = RECIPES.filter(r => state.counts[r.id]).sort((a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || b.energy - a.energy);
+    const picks = $('picks');
+    const scrollX = picks.scrollLeft;
+    picks.textContent = '';
+    if (!sel.length) picks.append(el('span', 'picks-empty', '選んだレシピがここに並びます'));
+    for (const r of sel) {
+      const p = el('span', 'pick');
+      p.dataset.cat = r.cat;
+      p.title = `${r.name}×${state.counts[r.id]}回`;
+      p.append(img(r.img, 'pick-img', r.name), el('span', 'pick-n', '×' + state.counts[r.id]));
+      picks.append(p);
+    }
+    picks.scrollLeft = scrollX;
+  }
+
+  // ===== イベント =====
+  function setup() {
+    load();
+    const capInput = $('capInput');
+    capInput.value = state.cap;
+    capInput.addEventListener('input', () => {
+      const v = Math.floor(Number(capInput.value));
+      if (v > 0) { state.cap = v; save(); renderSummary(); }
+    });
+    capInput.addEventListener('contextmenu', e => e.preventDefault());
+    capInput.addEventListener('change', () => { capInput.value = state.cap; });
+
+    let timer;
+    $('search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(renderRecipes, 150); });
+    const sort = $('sort');
+    sort.value = state.sort;
+    sort.addEventListener('change', () => { state.sort = sort.value; save(); renderRecipes(); });
+
+    const hz = $('hideZero');
+    hz.checked = state.hideEmpty;
+    hz.addEventListener('change', () => { state.hideEmpty = hz.checked; save(); renderIngredients(); });
+
+    $('resetAdj').addEventListener('click', () => {
+      state.adj = {}; save(); renderIngredients(); renderSummary();
+    });
+    // 上の「リセット」と下の「全部リセット」は同じ動き（バッグの上限だけ残す）
+    const resetAll = () => {
+      state.counts = {}; state.adj = {}; save();
+      renderTabs(); renderRecipes(); renderIngredients(); renderSummary();
+    };
+    $('resetCounts').addEventListener('click', resetAll);
+    $('resetAll').addEventListener('click', resetAll);
+
+    renderTabs(); renderRecipes(); renderIngredients(); renderSummary();
+  }
+  setup();
+})();
+</script>
+</body>
+</html>
