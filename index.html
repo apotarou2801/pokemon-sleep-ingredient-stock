@@ -158,26 +158,19 @@
     position: absolute; left: -4px; top: -2px; font-size: 9px; font-weight: 700; line-height: 1;
     padding: 2px 3px; border-radius: 4px; background: rgba(31,41,55,.82); color: #fff;
   }
-  /* 右下の白い札＝備蓄数（ゲームの「x65」と同じ位置）。数字は直接打ち替えられる */
-  .ing-stock {
-    position: absolute; right: -8px; bottom: -4px; display: flex; align-items: baseline;
-    padding: 2px 8px 2px 7px; border-radius: 999px; background: #fff; color: #4b3b2a;
-    font-size: 13px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,.25); cursor: text;
+  /* 右下の札＝必要数から手で増減した分（変えたときだけ出す） */
+  .ing-diff {
+    position: absolute; right: -8px; bottom: -4px; padding: 2px 6px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; line-height: 1.2; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); cursor: help;
   }
-  .ing-stock:focus-within { box-shadow: 0 0 0 2px var(--accent); }
-  .ing-stock input {
-    width: 2.3ch; padding: 0; margin: 0; border: none; background: transparent; outline: none;
-    font: inherit; color: inherit; text-align: left; -moz-appearance: textfield; appearance: textfield;
-  }
-  .ing-stock input::placeholder { color: #b8a998; opacity: 1; }
-  .ing-stock input::-webkit-inner-spin-button, .ing-stock input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .ing-diff.plus { background: var(--ok); }
+  .ing-diff.minus { background: var(--danger); }
   .ing .stepper { width: 100%; max-width: 116px; justify-content: space-between; gap: 2px; }
-  .ing .stepper button { width: 26px; height: 26px; font-size: 15px; flex-shrink: 0; }
-  /* −と＋の間に「必要」（2カテゴリ以上なら多いほうのカテゴリ名）と必要数を2段で出す */
-  .ing .need { flex: 1; min-width: 0; text-align: center; color: var(--muted); line-height: 1.05; white-space: nowrap; }
-  .need-src { display: block; font-size: 9px; font-weight: 700; }
-  .need-num { display: block; font-size: 13px; font-weight: 700; color: var(--text); }
+  .ing .stepper button { width: 26px; height: 28px; font-size: 15px; flex-shrink: 0; }
+  .ing .stepper input { flex: 1 1 auto; min-width: 0; width: auto; height: 28px; font-size: 15px; }
   .cook-sub { font-size: 11px !important; }
+  .ing-sort { margin-left: auto; padding: 5px 8px; font-size: 12px; font-weight: 400; }
+  .ing-help { font-size: 12px; color: var(--muted); margin: -4px 0 12px; }
   .ing-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .energy-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; color: var(--muted); }
   .energy-total b { font-size: 20px; color: var(--text); }
@@ -257,10 +250,9 @@
     .ing .iname { width: 60px; height: 60px; }
     .ing .iname img, .iname .img-fallback { width: 42px; height: 42px; }
     .ing .ing-energy { font-size: 8px; padding: 1px 2px; left: -2px; top: -1px; }
-    .ing-stock { font-size: 12px; padding: 1px 6px 1px 5px; right: -6px; bottom: -4px; }
-    .ing .stepper button { width: 22px; height: 24px; font-size: 14px; }
-    .need-src { font-size: 8px; }
-    .need-num { font-size: 12px; }
+    .ing-diff { font-size: 10px; padding: 1px 5px; right: -6px; bottom: -3px; }
+    .ing .stepper button { width: 22px; height: 26px; font-size: 14px; }
+    .ing .stepper input { height: 26px; font-size: 14px; }
   }
 </style>
 </head>
@@ -307,7 +299,11 @@
 
   <!-- 食材 -->
   <div class="card section">
-    <h2>必要な食材と備蓄数 <span class="sub">右下の数字＝備蓄数（タップで打ち替え）</span></h2>
+    <h2>必要な食材と備蓄数 <select class="sort ing-sort" id="ingSort" aria-label="食材の並び順">
+        <option value="game">デフォルト順</option>
+        <option value="energy">基礎エナジーが高い順</option>
+      </select></h2>
+    <div class="ing-help">数字は備蓄数。変えた分だけ右下に±が出ます</div>
     <div class="ing-grid" id="ingList"></div>
     <div class="empty" id="ingEmpty" style="display:none">上でレシピを選ぶと、必要な食材がここに出ます</div>
     <div class="ing-foot">
@@ -464,7 +460,7 @@
   const STORAGE_KEY = 'pokemonSleepIngredientStock_v1';
   const DEFAULT_CAP = 800;
   const MAX_COOK = 999;
-  const state = { counts: {}, adj: {}, cap: DEFAULT_CAP, tab: 'all', hideEmpty: true, sort: 'energy', showLow: false, view: 'icon', favs: [] };
+  const state = { counts: {}, adj: {}, cap: DEFAULT_CAP, tab: 'all', hideEmpty: true, sort: 'energy', showLow: false, view: 'icon', favs: [], ingSort: 'game' };
 
   function load() {
     try {
@@ -481,6 +477,7 @@
       if (typeof s.hideEmpty === 'boolean') state.hideEmpty = s.hideEmpty;
       if (typeof s.showLow === 'boolean') state.showLow = s.showLow;
       if (s.view === 'icon' || s.view === 'detail') state.view = s.view;
+      if (s.ingSort === 'game' || s.ingSort === 'energy') state.ingSort = s.ingSort;
       if (['energy', 'count', 'name'].includes(s.sort)) state.sort = s.sort;
     } catch (e) { /* 壊れた保存データは無視 */ }
   }
@@ -684,10 +681,9 @@
         const nm = el('div', 'iname');
         nm.title = `${ing.name}（基礎エナジー ${ing.energy}）`;
         nm.append(img(ing.img, null, ing.name), el('span', 'ing-energy', String(ing.energy)));
-        const needEl = el('div', 'need');
-        const needNum = el('span', 'need-num');
-        const needSrc = el('span', 'need-src', '必要');
-        needEl.append(needSrc, needNum);
+        const diff = el('span', 'ing-diff');
+        diff.style.display = 'none';
+        nm.append(diff);
         const stepper = makeStepper(0, {
           max: 99999, label: ing.name + 'の備蓄数',
           onChange: v => {
@@ -697,18 +693,14 @@
             save(); updateIngRow(row, ing.name, nd, v); renderSummary();
           },
         });
-        // 数字の欄はアイコン右下の札に移し、下の段は「− 必要数 ＋」にする
-        const input = stepper.querySelector('input');
-        const badge = el('label', 'ing-stock', 'x');
-        badge.append(input);
-        badge.addEventListener('contextmenu', e => e.preventDefault());
-        nm.append(badge);
-        stepper.insertBefore(needEl, stepper.lastElementChild);
-        for (const t of ['input', 'focus', 'blur']) input.addEventListener(t, () => fitInput(input));
         row.append(nm, stepper);
         box.append(row);
       }
     }
+    // 並び順：デフォルト順（ゲームのバッグと同じ）か基礎エナジーが高い順。行は作り直さず並べ替えるだけ
+    const order = state.ingSort === 'energy' ? [...GAME_ORDER].sort((a, b) => ING_MAP[b].energy - ING_MAP[a].energy) : GAME_ORDER;
+    const rows = Object.fromEntries([...box.children].map(r => [r.dataset.name, r]));
+    order.forEach((n, i) => { if (box.children[i] !== rows[n]) box.insertBefore(rows[n], box.children[i] || null); });
     for (const row of box.children) {
       const name = row.dataset.name;
       const s = stockOf(need, name);
@@ -717,17 +709,16 @@
         input.value = s;
         row.querySelector('.stepper button').disabled = s <= 0;
       }
-      fitInput(input);
       updateIngRow(row, name, need[name], s);
     }
   }
-  // 札の幅を桁数に合わせる
-  const fitInput = input => {
-    const t = input.value !== '' ? input.value : (input.placeholder || '0');
-    input.style.width = (Math.max(1, t.length) + 0.3) + 'ch';
-  };
   function updateIngRow(row, name, nd, s) {
-    row.querySelector('.need-num').textContent = fmt(nd);
+    // 必要数から手で変えた分だけ、アイコン右下に ±◯ を出す
+    const d = s - nd, diff = row.querySelector('.ing-diff');
+    diff.style.display = d ? '' : 'none';
+    diff.className = 'ing-diff ' + (d > 0 ? 'plus' : 'minus');
+    diff.textContent = !d ? '' : d > 0 ? '+' + fmt(d) : '−' + fmt(-d);
+    diff.title = `必要数 ${fmt(nd)}個 → 備蓄数 ${fmt(s)}個`;
     const zero = nd === 0 && s === 0;
     row.classList.toggle('zero', zero);
     row.style.display = state.hideEmpty && zero ? 'none' : '';
@@ -794,6 +785,10 @@
       state.showLow = !state.showLow; save(); renderRecipes();
       if (!state.showLow) $('moreBtn').scrollIntoView({ block: 'nearest' }); // たたんだら位置を戻す
     });
+
+    const ingSort = $('ingSort');
+    ingSort.value = state.ingSort;
+    ingSort.addEventListener('change', () => { state.ingSort = ingSort.value; save(); renderIngredients(); });
 
     const hz = $('hideZero');
     hz.checked = state.hideEmpty;
