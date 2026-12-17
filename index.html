@@ -178,6 +178,31 @@
   .energy-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; color: var(--muted); }
   .energy-total b { font-size: 20px; color: var(--text); }
   .toggle { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .toggle small { font-size: 11px; opacity: .8; }
+  .ing-opts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }
+  .add-toggle {
+    margin-top: 2px; padding: 6px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #fff;
+    font-size: 12px; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .add-toggle .arrow {
+    display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; vertical-align: middle;
+    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s;
+  }
+  .add-toggle[aria-expanded="true"] .arrow { transform: rotate(-135deg); margin-bottom: -1px; }
+  .add-grid {
+    align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px 4px;
+    padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: #fffdf6;
+  }
+  .add-grid[hidden] { display: none; }
+  .add-item { display: flex; justify-content: center; padding: 2px; border: 0; background: none; cursor: pointer; }
+  .add-item .ai { position: relative; width: 48px; height: 48px; border-radius: 50%; background: #fdf3d4; display: flex; align-items: center; justify-content: center; }
+  .add-item img, .add-item .img-fallback { width: 34px; height: 34px; object-fit: contain; }
+  .add-item .ai::after {
+    content: '＋'; position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%;
+    background: var(--ok); color: #fff; font-size: 11px; font-weight: 800; line-height: 17px; text-align: center;
+  }
+  .ing.just-added .iname { animation: added 1.2s ease-out; }
+  @keyframes added { 0% { box-shadow: 0 0 0 4px rgba(22,163,74,.6); } 100% { box-shadow: 0 0 0 4px rgba(22,163,74,0); } }
 
   .img-fallback {
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -309,9 +334,14 @@
     <div class="ing-help">数字は備蓄数。変えた分だけ右下に±が出ます</div>
     <div class="ing-grid" id="ingList"></div>
     <div class="empty" id="ingEmpty" style="display:none">上でレシピを選ぶと、必要な食材がここに出ます</div>
+    <div class="ing-opts">
+      <label class="toggle"><input type="checkbox" id="hideZero"> 必要数0の食材を隠す <small>（レシピで使わない食材）</small></label>
+      <label class="toggle"><input type="checkbox" id="hideZeroStock"> 備蓄0の食材を隠す <small>（備蓄数を0にした食材）</small></label>
+      <button type="button" class="add-toggle" id="addToggle" aria-expanded="false" aria-controls="addGrid">＋ レシピに含まれない食材を追加する<span class="arrow"></span></button>
+      <div class="add-grid" id="addGrid" hidden></div>
+    </div>
     <div class="ing-foot">
-      <label class="toggle"><input type="checkbox" id="hideZero"> 必要数0・備蓄0の食材を隠す</label>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;margin-left:auto;">
         <button class="btn muted" id="resetAdj">備蓄数を必要数に戻す</button>
         <button class="btn muted" id="resetAll">全部リセット</button>
       </div>
@@ -463,7 +493,7 @@
   const STORAGE_KEY = 'pokemonSleepIngredientStock_v1';
   const DEFAULT_CAP = 800;
   const MAX_COOK = 999;
-  const state = { counts: {}, adj: {}, cap: DEFAULT_CAP, tab: 'all', hideEmpty: true, sort: 'energy', showLow: false, view: 'icon', favs: [], ingSort: 'game' };
+  const state = { counts: {}, adj: {}, cap: DEFAULT_CAP, tab: 'all', hideEmpty: true, hideZeroStock: true, sort: 'energy', showLow: false, view: 'icon', favs: [], ingSort: 'game' };
 
   function load() {
     try {
@@ -478,6 +508,7 @@
       if (s.tab === 'all' || s.tab === 'fav' || CATS.includes(s.tab)) state.tab = s.tab;
       if (Array.isArray(s.favs)) state.favs = [...new Set(s.favs.filter(k => RECIPE_MAP[k]))];
       if (typeof s.hideEmpty === 'boolean') state.hideEmpty = s.hideEmpty;
+      if (typeof s.hideZeroStock === 'boolean') state.hideZeroStock = s.hideZeroStock;
       if (typeof s.showLow === 'boolean') state.showLow = s.showLow;
       if (s.view === 'icon' || s.view === 'detail') state.view = s.view;
       if (s.ingSort === 'game' || s.ingSort === 'energy') state.ingSort = s.ingSort;
@@ -693,9 +724,11 @@
             const nd = needs()[ing.name];
             const d = v - nd;
             if (d) state.adj[ing.name] = d; else delete state.adj[ing.name];
+            holdRow(ing.name); // 0にしても、触っている間は消さない
             save(); updateIngRow(row, ing.name, nd, v); renderSummary();
           },
         });
+        stepper.querySelector('input').addEventListener('blur', () => holdRow(ing.name));
         row.append(nm, stepper);
         box.append(row);
       }
@@ -714,6 +747,7 @@
       }
       updateIngRow(row, name, need[name], s);
     }
+    applyVisibility(need);
   }
   function updateIngRow(row, name, nd, s) {
     // 必要数から手で変えた分だけ、アイコン右下に ±◯ を出す
@@ -722,11 +756,69 @@
     diff.className = 'ing-diff ' + (d > 0 ? 'plus' : 'minus');
     diff.textContent = !d ? '' : d > 0 ? '+' + fmt(d) : '−' + fmt(-d);
     diff.title = `必要数 ${fmt(nd)}個 → 備蓄数 ${fmt(s)}個`;
-    const zero = nd === 0 && s === 0;
-    row.classList.toggle('zero', zero);
-    row.style.display = state.hideEmpty && zero ? 'none' : '';
-    const anyShown = [...$('ingList').children].some(r => r.style.display !== 'none');
-    $('ingEmpty').style.display = anyShown ? 'none' : '';
+    row.classList.toggle('zero', s === 0);
+  }
+
+  // 表示・非表示：必要数0（レシピで使わない）と、必要だけど備蓄数を0にした食材を別々に隠せる
+  // 数を変えた直後・入力中の行は、指を離して少し経つまで消さない
+  const hold = new Set();
+  let holdTimer;
+  function holdRow(name) {
+    hold.add(name);
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(releaseHolds, 1500);
+  }
+  function releaseHolds() {
+    const a = document.activeElement;
+    for (const n of [...hold]) {
+      const row = $('ingList').querySelector(`[data-name="${n}"]`);
+      if (row && a && a.tagName === 'INPUT' && row.contains(a)) continue; // 入力中はまだ消さない
+      hold.delete(n);
+    }
+    if (hold.size) holdTimer = setTimeout(releaseHolds, 1500);
+    applyVisibility();
+  }
+  function isShown(name, nd, s) {
+    if (hold.has(name)) return true;
+    if (s > 0) return true;
+    return nd === 0 ? !state.hideEmpty : !state.hideZeroStock;
+  }
+  function applyVisibility(need = needs()) {
+    const box = $('ingList');
+    const cands = [];
+    for (const row of box.children) {
+      const name = row.dataset.name, s = stockOf(need, name);
+      const shown = isShown(name, need[name], s);
+      row.style.display = shown ? '' : 'none';
+      if (!shown && need[name] === 0) cands.push(name);
+    }
+    $('ingEmpty').style.display = [...box.children].some(r => r.style.display !== 'none') ? 'none' : '';
+    // 「レシピに含まれない食材を追加する」の中身＝隠れている必要数0の食材（表の並び順）
+    const grid = $('addGrid'), toggle = $('addToggle');
+    toggle.style.display = cands.length ? '' : 'none';
+    if (!cands.length) { grid.hidden = true; toggle.setAttribute('aria-expanded', 'false'); }
+    grid.textContent = '';
+    for (const name of cands) {
+      const ing = ING_MAP[name];
+      const b = el('button', 'add-item');
+      b.type = 'button';
+      b.title = `${name}を食材表に追加`;
+      b.setAttribute('aria-label', `${name}を食材表に追加`);
+      const ai = el('span', 'ai');
+      ai.append(img(ing.img, null, name));
+      b.append(ai);
+      b.addEventListener('click', () => addIngredient(name));
+      grid.append(b);
+    }
+  }
+  // 追加：表に出して備蓄数の欄にすぐ入力できるようにする（0のまま離れるとまた隠れる）
+  function addIngredient(name) {
+    const row = $('ingList').querySelector(`[data-name="${name}"]`);
+    holdRow(name);
+    applyVisibility();
+    row.classList.remove('just-added'); void row.offsetWidth; row.classList.add('just-added');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.querySelector('input').focus({ preventScroll: true });
   }
 
   // サマリー
@@ -796,6 +888,15 @@
     const hz = $('hideZero');
     hz.checked = state.hideEmpty;
     hz.addEventListener('change', () => { state.hideEmpty = hz.checked; save(); renderIngredients(); });
+    const hzs = $('hideZeroStock');
+    hzs.checked = state.hideZeroStock;
+    hzs.addEventListener('change', () => { state.hideZeroStock = hzs.checked; save(); renderIngredients(); });
+    const addToggle = $('addToggle');
+    addToggle.addEventListener('click', () => {
+      const open = $('addGrid').hidden;
+      $('addGrid').hidden = !open;
+      addToggle.setAttribute('aria-expanded', String(open));
+    });
 
     $('resetAdj').addEventListener('click', () => {
       state.adj = {}; save(); renderIngredients(); renderSummary();
